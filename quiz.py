@@ -1,7 +1,12 @@
-import customtkinter as ctk
+import os, re
 import json
 import random
+
+import customtkinter as ctk
 from tkinter import messagebox
+
+from quiz_editor import QuizEditor
+
 
 ctk.set_appearance_mode("dark")
 
@@ -13,7 +18,7 @@ class QuizApp(ctk.CTk):
         super().__init__()
 
         self.title("Учебный Квиз")
-        self.geometry("720x560")
+        self.geometry("720x600")
         self.resizable(False, False)
 
         self.bg_color = "#121212"
@@ -28,7 +33,7 @@ class QuizApp(ctk.CTk):
 
         self.configure(fg_color=self.bg_color)
 
-        self.questions = self.load_questions()
+        self.questions = []
         self.current_question = 0
         self.score = 0
         self.shuffled_questions = []
@@ -37,77 +42,149 @@ class QuizApp(ctk.CTk):
         self._time_left = 0
         self._answered = False
 
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
 
         self.show_start_screen()
 
-    def load_questions(self):
-        try:
-            with open("questions.json", "r", encoding="utf-8") as f:
-                return json.load(f)
-        except FileNotFoundError:
-            messagebox.showerror("Ошибка", "Файл questions.json не найден!")
-            self.destroy()
-            return []
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            messagebox.showerror(
-                "Ошибка",
-                "Не удалось прочитать questions.json.\n"
-                "Убедитесь, что файл сохранён в кодировке UTF-8."
-            )
-            self.destroy()
-            return []
+    def get_list_quizzes(self):
+        result = {}
+        if os.path.isdir("quizzes"):
+            for filename in sorted(os.listdir("quizzes")):
+                if not filename.lower().endswith(".json"):
+                    continue
+                path = os.path.join("quizzes", filename)
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    title = data.get("title") if isinstance(data, dict) else None
+                    if not isinstance(title, str) or not title.strip():
+                        title = os.path.splitext(filename)[0]
+                except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                    title = os.path.splitext(filename)[0]
+                result[title] = path
 
-    def _on_close(self):
-        self._stop_timer()
+        return result
+
+    def get_questions_from(self, path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+
+            if not isinstance(data, dict):
+                raise ValueError("корневой объект должен быть словарём")
+            if not isinstance(data.get("title"), str) or not data["title"].strip():
+                raise ValueError("отсутствует или пустует поле 'title'")
+            if not isinstance(data.get("questions"), list):
+                raise ValueError("field 'questions' должен быть списком")
+
+            for q in data["questions"]:
+                assert isinstance(q, dict) and "question" in q
+                assert isinstance(q["options"], list) and len(q["options"]) >= 2
+                assert "answer" in q and q["answer"] in q["options"]
+
+            return data["questions"]
+        except FileNotFoundError:
+            messagebox.showerror("Ошибка", f"Файл не найден:\n{path}")
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            messagebox.showerror("Ошибка", f"Неверный JSON:\n{path}")
+        except (AssertionError, KeyError, TypeError, ValueError):
+            messagebox.showerror("Ошибка", f"Неверная структура квиза:\n{path}")
+        return []
+
+    def open_editor(self):
+        QuizEditor(self, on_saved=self.show_start_screen)
+
+    def on_close(self):
+        self.stop_timer()
         self.destroy()
 
     def clear_window(self):
-        self._stop_timer()
+        self.stop_timer()
         for widget in self.winfo_children():
             widget.destroy()
 
     def show_start_screen(self):
         self.clear_window()
 
-        title = ctk.CTkLabel(
+        welcome_label = ctk.CTkLabel(
             self,
             text="Добро пожаловать\nв Квиз!",
             font=ctk.CTkFont(family="Segoe UI", size=28, weight="bold"),
             text_color=self.text_color,
             justify="center"
         )
-        title.pack(pady=(110, 15))
+        welcome_label.pack(pady=(70, 12))
 
-        subtitle = ctk.CTkLabel(
+        timer_label = ctk.CTkLabel(
             self,
             text=f"У вас будет {self.QUESTION_TIME} секунд на каждый вопрос",
-            font=ctk.CTkFont(family="Segoe UI", size=14),
+            font=ctk.CTkFont(family="Segoe UI", size=13),
             text_color=self.secondary_color
         )
-        subtitle.pack(pady=(0, 50))
+        timer_label.pack(pady=(0, 24))
+
+        quizzes = self.get_list_quizzes()
+
+        choose_quiz = ctk.CTkLabel(
+            self,
+            text="Выберите квиз:",
+            font=ctk.CTkFont(family="Segoe UI", size=13),
+            text_color=self.secondary_color
+        )
+        choose_quiz.pack(anchor="w", padx=140, pady=(0, 6))
+
+        self.quiz_selector = ctk.CTkOptionMenu(
+            self,
+            values=list(quizzes.keys()) if quizzes else ["Нет доступных квизов"],
+            width=440, height=42, corner_radius=10,
+            fg_color=self.button_color,
+            button_color=self.button_hover,
+            button_hover_color=self.accent_color,
+            text_color=self.text_color,
+            font=ctk.CTkFont(family="Segoe UI", size=14)
+        )
+        self.quiz_selector.pack(pady=(0, 20))
 
         start_btn = ctk.CTkButton(
             self,
             text="Начать квиз",
-            font=ctk.CTkFont(family="Segoe UI", size=16),
-            width=240,
+            font=ctk.CTkFont(family="Segoe UI", size=16, weight="bold"),
+            width=440,
             height=50,
             corner_radius=12,
             fg_color=self.accent_color,
             hover_color=self.accent_hover,
             text_color="#121212",
-            command=self.start_quiz
+            command=lambda: self.start_quiz(quizzes),
         )
-        start_btn.pack()
+        start_btn.pack(pady=(0, 12))
 
-    def start_quiz(self):
+        create_quiz_button = ctk.CTkButton(
+            self, text="+ Создать квиз",
+            font=ctk.CTkFont(family="Segoe UI", size=14),
+            width=440, height=44, corner_radius=12,
+            fg_color=self.button_color, hover_color=self.button_hover,
+            text_color=self.text_color,
+            command=self.open_editor
+        )
+        create_quiz_button.pack()
+
+    def start_quiz(self, quizzes):
+        if not quizzes:
+            messagebox.showwarning("Внимание", "Нет доступных квизов.")
+            return
+
+        selected = self.quiz_selector.get()
+        if selected not in quizzes:
+            messagebox.showwarning("Внимание", "Выберите квиз из списка.")
+            return
+
+        self.questions = self.get_questions_from(quizzes[selected])
         if not self.questions:
             return
 
         self.shuffled_questions = self.questions.copy()
         random.shuffle(self.shuffled_questions)
-
         self.current_question = 0
         self.score = 0
         self.show_question()
@@ -178,9 +255,9 @@ class QuizApp(ctk.CTk):
             self.option_buttons.append(btn)
 
         self._time_left = self.QUESTION_TIME
-        self._tick()
+        self.tick()
 
-    def _tick(self):
+    def tick(self):
         if self._answered:
             return
 
@@ -190,7 +267,7 @@ class QuizApp(ctk.CTk):
             self._time_left = 0
             self.progress.set(0)
             self.time_label.configure(text="⏱ 0 с", text_color=self.error_color)
-            self._on_timeout()
+            self.on_timeout()
             return
 
         fraction = self._time_left / self.QUESTION_TIME
@@ -206,9 +283,9 @@ class QuizApp(ctk.CTk):
 
         self.time_label.configure(text=f"⏱ {int(self._time_left) + 1} с")
 
-        self._timer_id = self.after(100, self._tick)
+        self._timer_id = self.after(100, self.tick)
 
-    def _stop_timer(self):
+    def stop_timer(self):
         if self._timer_id is not None:
             try:
                 self.after_cancel(self._timer_id)
@@ -216,11 +293,11 @@ class QuizApp(ctk.CTk):
                 pass
             self._timer_id = None
 
-    def _on_timeout(self):
+    def on_timeout(self):
         if self._answered:
             return
         self._answered = True
-        self._stop_timer()
+        self.stop_timer()
 
         correct = self.shuffled_questions[self.current_question]["answer"]
         for btn in self.option_buttons:
@@ -228,13 +305,13 @@ class QuizApp(ctk.CTk):
             if btn.cget("text") == correct:
                 btn.configure(fg_color=self.success_color, hover_color=self.success_color)
 
-        self.after(900, self._next_question)
+        self.after(900, self.next_question)
 
     def check_answer(self, selected):
         if self._answered:
             return
         self._answered = True
-        self._stop_timer()
+        self.stop_timer()
 
         correct = self.shuffled_questions[self.current_question]["answer"]
 
@@ -249,9 +326,9 @@ class QuizApp(ctk.CTk):
             elif text == selected and selected != correct:
                 btn.configure(fg_color=self.error_color, hover_color=self.error_color)
 
-        self.after(900, self._next_question)
+        self.after(900, self.next_question)
 
-    def _next_question(self):
+    def next_question(self):
         self.current_question += 1
         if self.current_question < len(self.shuffled_questions):
             self.show_question()
@@ -261,32 +338,29 @@ class QuizApp(ctk.CTk):
     def show_result(self):
         self.clear_window()
 
-        title = ctk.CTkLabel(
+        ctk.CTkLabel(
             self,
             text="Квиз завершён!",
             font=ctk.CTkFont(family="Segoe UI", size=26, weight="bold"),
-            text_color=self.text_color
-        )
-        title.pack(pady=(100, 25))
+            text_color=self.text_color,
+        ).pack(pady=(100, 25))
 
-        score_label = ctk.CTkLabel(
+        ctk.CTkLabel(
             self,
             text=f"{self.score} из {len(self.shuffled_questions)}",
             font=ctk.CTkFont(family="Segoe UI", size=36, weight="bold"),
-            text_color=self.accent_color
-        )
-        score_label.pack(pady=(0, 8))
+            text_color=self.accent_color,
+        ).pack(pady=(0, 8))
 
         percent = int((self.score / len(self.shuffled_questions)) * 100)
-        percent_label = ctk.CTkLabel(
+        ctk.CTkLabel(
             self,
             text=f"{percent}% правильных ответов",
             font=ctk.CTkFont(family="Segoe UI", size=14),
-            text_color=self.secondary_color
-        )
-        percent_label.pack(pady=(0, 50))
+            text_color=self.secondary_color,
+        ).pack(pady=(0, 50))
 
-        restart_btn = ctk.CTkButton(
+        ctk.CTkButton(
             self,
             text="Пройти ещё раз",
             font=ctk.CTkFont(family="Segoe UI", size=15),
@@ -296,11 +370,23 @@ class QuizApp(ctk.CTk):
             fg_color=self.accent_color,
             hover_color=self.accent_hover,
             text_color="#121212",
-            command=self.start_quiz
-        )
-        restart_btn.pack(pady=(0, 14))
+            command=lambda: self.start_quiz(self.get_list_quizzes()),
+        ).pack(pady=(0, 14))
 
-        exit_btn = ctk.CTkButton(
+        ctk.CTkButton(
+            self,
+            text="К выбору квиза",
+            font=ctk.CTkFont(family="Segoe UI", size=15),
+            width=240,
+            height=48,
+            corner_radius=12,
+            fg_color=self.button_color,
+            hover_color=self.button_hover,
+            text_color=self.text_color,
+            command=self.show_start_screen,
+        ).pack(pady=(0, 14))
+
+        ctk.CTkButton(
             self,
             text="Выход",
             font=ctk.CTkFont(family="Segoe UI", size=15),
@@ -310,6 +396,5 @@ class QuizApp(ctk.CTk):
             fg_color=self.button_color,
             hover_color=self.button_hover,
             text_color=self.text_color,
-            command=self._on_close
-        )
-        exit_btn.pack()
+            command=self.on_close,
+        ).pack()
