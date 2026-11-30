@@ -1,0 +1,27 @@
+[
+  {
+    "question": "Какой язык программирования мы сейчас изучаем?",
+    "options": ["Java", "Python", "C++", "JavaScript"],
+    "answer": "Python"
+  },
+  {
+    "question": "Что такое Tkinter?",
+    "options": ["База данных", "Библиотека для GUI", "Игровой движок", "Операционная система"],
+    "answer": "Библиотека для GUI"
+  },
+  {
+    "question": "Какой метод запускает главный цикл Tkinter?",
+    "options": ["run()", "start()", "mainloop()", "execute()"],
+    "answer": "mainloop()"
+  },
+  {
+    "question": "Какой виджет используется для отображения текста?",
+    "options": ["Button", "Entry", "Label", "Frame"],
+    "answer": "Label"
+  },
+  {
+    "question": "Как называется контейнер, в который можно помещать другие виджеты?",
+    "options": ["Canvas", "Frame", "Text", "Listbox"],
+    "answer": "Frame"
+  }
+]

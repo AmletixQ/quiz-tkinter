@@ -1,2 +1,4 @@
-"""Quiz Game on tkinter library"""
+from quiz import QuizApp
 
+app = QuizApp()
+app.mainloop()
